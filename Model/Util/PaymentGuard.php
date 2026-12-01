@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Razorpay\Magento\Model\Util;
 
 use Magento\Framework\Exception\LocalizedException;
