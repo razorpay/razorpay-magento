@@ -201,15 +201,29 @@ class PlaceRazorpayOrder implements ResolverInterface
 
             if ($existingRzpOrderId !== '')
             {
-                return [
-                    'success'        => true,
-                    'rzp_order_id'   => $existingRzpOrderId,
-                    'order_id'       => $order_id,
-                    'amount'         => number_format((float) $order->getGrandTotal(), 2, ".", ""),
-                    'currency'       => $order->getOrderCurrencyCode(),
-                    'callback_token' => $this->orderAccessGuard->issueCallbackToken($order, $existingRzpOrderId),
-                    'message'        => 'Razorpay Order already created for this order',
-                ];
+                // A linked Razorpay order is only reusable if it can still be
+                // paid and covers this cart. Returning it blind handed the
+                // storefront an order that could never complete (already paid,
+                // or created for a different amount) and no replacement was
+                // minted, so the buyer was stuck.
+                if ($this->isReusableRazorpayOrder($order, $existingRzpOrderId) === true)
+                {
+                    return [
+                        'success'        => true,
+                        'rzp_order_id'   => $existingRzpOrderId,
+                        'order_id'       => $order_id,
+                        'amount'         => number_format((float) $order->getGrandTotal(), 2, ".", ""),
+                        'currency'       => $order->getOrderCurrencyCode(),
+                        'callback_token' => $this->orderAccessGuard->issueCallbackToken($order, $existingRzpOrderId),
+                        'message'        => 'Razorpay Order already created for this order',
+                    ];
+                }
+
+                $this->logger->critical(
+                    'graphQL: linked Razorpay order ' . $existingRzpOrderId
+                    . ' is not reusable for Order ID: ' . $order_id
+                    . '; minting a replacement'
+                );
             }
 
             $order_grand_total          = $order->getGrandTotal();
@@ -360,5 +374,47 @@ class PlaceRazorpayOrder implements ResolverInterface
                 'message' => $e->getMessage(),
             ];
         }
+    }
+
+    /**
+     * Whether a Razorpay order already linked to this Magento order can still
+     * be paid for this cart: it must be in a payable status and its amount
+     * must match what PaymentGuard will later compare against the grand total.
+     *
+     * A fetch failure is treated as not reusable, so the caller falls through
+     * to minting a new order rather than handing back an unverified one.
+     *
+     * @param \Magento\Sales\Api\Data\OrderInterface $order
+     * @param string $rzpOrderId
+     * @return bool
+     */
+    private function isReusableRazorpayOrder($order, string $rzpOrderId): bool
+    {
+        try
+        {
+            $rzpOrder = $this->rzp->order->fetch($rzpOrderId);
+        }
+        catch (\Exception $e)
+        {
+            $this->logger->critical(
+                'graphQL: could not fetch linked Razorpay order ' . $rzpOrderId
+                . ': ' . $e->getMessage()
+            );
+
+            return false;
+        }
+
+        $status = isset($rzpOrder['status']) ? strtolower((string) $rzpOrder['status']) : '';
+
+        // Only an order that was neither paid nor cancelled can be reused.
+        if (in_array($status, ['created', 'attempted'], true) === false)
+        {
+            return false;
+        }
+
+        $rzpAmount      = isset($rzpOrder['amount']) ? (int) $rzpOrder['amount'] : 0;
+        $expectedAmount = (int) round(((float) $order->getGrandTotal()) * 100);
+
+        return $rzpAmount === $expectedAmount;
     }
 }

@@ -285,6 +285,16 @@ class UpdateOrdersToProcessingV2 {
                 ->setStatus(\Magento\Sales\Model\Order::STATE_PAYMENT_REVIEW);
             $order->save();
 
+            // Move the row out of the queue. The collection selects on
+            // rzp_update_order_cron_status < 3 and orders by entity_id with a
+            // page size of 5, and a payment_review order fails the state guard
+            // above. Leaving the status untouched would park this row on every
+            // page forever: five such orders would starve the cron completely.
+            $orderLinkCollection->setRzpUpdateOrderCronStatus(
+                OrderCronStatus::INVOICE_GENERATION_NOT_POSSIBLE
+            );
+            $orderLinkCollection->save();
+
             return;
         }
 

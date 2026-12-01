@@ -227,22 +227,19 @@ class Callback extends \Razorpay\Magento\Controller\BaseController
 
                 $payment = $order->getPayment();
 
-                if ($order->getState() !== \Magento\Sales\Model\Order::STATE_NEW
-                    || $payment === null
-                    || $payment->getMethod() !== \Razorpay\Magento\Model\PaymentMethod::METHOD_CODE)
+                // A repeated callback for a payment already applied must stay a
+                // success, not an error.
+                if ($payment !== null
+                    && $payment->getLastTransId() === $params['razorpay_payment_id'])
                 {
-                    // A repeated callback for a payment already applied to the
-                    // order must stay a success, not an error.
-                    if ($payment !== null
-                        && $payment->getLastTransId() === $params['razorpay_payment_id'])
-                    {
-                        return $this->_redirect('checkout/onepage/success');
-                    }
-
-                    $this->messageManager->addError(__('This order is no longer open for payment.'));
-
-                    return $this->_redirect('checkout/cart');
+                    return $this->_redirect('checkout/onepage/success');
                 }
+
+                // Single source of truth: state, payment method, and the
+                // invoiced/already-paid checks. The inline copy this replaces
+                // skipped the last two, so a state-new order that already had
+                // an invoice could reach canInvoice() and be invoiced twice.
+                $this->orderAccessGuard->assertPayable($order);
 
                 $this->validateSignature($params);
 

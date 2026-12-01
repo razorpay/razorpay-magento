@@ -10,6 +10,7 @@ use Magento\Framework\GraphQl\Exception\GraphQlAuthorizationException;
 use Magento\Quote\Model\MaskedQuoteIdToQuoteIdInterface;
 use Magento\Sales\Api\Data\OrderInterface;
 use Magento\Sales\Model\Order;
+use Magento\Store\Model\StoreManagerInterface;
 use Razorpay\Magento\Model\Config;
 use Razorpay\Magento\Model\PaymentMethod;
 
@@ -49,14 +50,21 @@ class OrderAccessGuard
      */
     private $maskedQuoteIdToQuoteId;
 
+    /**
+     * @var StoreManagerInterface
+     */
+    private $storeManager;
+
     public function __construct(
         Config $config,
         CheckoutSession $checkoutSession,
-        MaskedQuoteIdToQuoteIdInterface $maskedQuoteIdToQuoteId
+        MaskedQuoteIdToQuoteIdInterface $maskedQuoteIdToQuoteId,
+        StoreManagerInterface $storeManager
     ) {
         $this->config                 = $config;
         $this->checkoutSession        = $checkoutSession;
         $this->maskedQuoteIdToQuoteId = $maskedQuoteIdToQuoteId;
+        $this->storeManager           = $storeManager;
     }
 
     /**
@@ -88,7 +96,7 @@ class OrderAccessGuard
         $expiry  = time() + self::TOKEN_TTL;
         $payload = $this->tokenPayload($order, $rzpOrderId, $expiry);
 
-        return $expiry . '.' . $this->sign($payload);
+        return $expiry . '.' . $this->sign($payload, $this->storeIdOf($order));
     }
 
     /**
@@ -138,7 +146,18 @@ class OrderAccessGuard
             return false;
         }
 
-        return hash_equals($this->sign($this->tokenPayload($order, $rzpOrderId, $expiry)), $signature);
+        try {
+            $expected = $this->sign(
+                $this->tokenPayload($order, $rzpOrderId, $expiry),
+                $this->storeIdOf($order)
+            );
+        } catch (LocalizedException $e) {
+            // No configured secret: verification cannot succeed, and a missing
+            // key must never be treated as an empty key that matches.
+            return false;
+        }
+
+        return hash_equals($expected, $signature);
     }
 
     /**
@@ -250,7 +269,9 @@ class OrderAccessGuard
 
         $payment = $order->getPayment();
 
-        if ($payment !== null && $payment->getMethod() !== PaymentMethod::METHOD_CODE) {
+        // Fail closed: an order with no payment record cannot be shown to have
+        // been placed with this method, so it must not be treated as payable.
+        if ($payment === null || $payment->getMethod() !== PaymentMethod::METHOD_CODE) {
             throw new LocalizedException(
                 __('This order was not placed with Razorpay.')
             );
@@ -279,9 +300,26 @@ class OrderAccessGuard
     {
         $orderStoreId = (int) $order->getStoreId();
 
-        if ($orderStoreId > 0 && $storeId > 0 && $orderStoreId !== $storeId) {
+        if ($orderStoreId <= 0 || $storeId <= 0) {
+            return;
+        }
+
+        if ($orderStoreId === $storeId) {
+            return;
+        }
+
+        // A store belongs to exactly one website, so compare websites rather
+        // than store views. A GraphQL request without an explicit Store header
+        // resolves to the default store view, and comparing store views would
+        // refuse a legitimate order from another view of the same website.
+        $orderWebsiteId = (int) $this->storeManager->getStore($orderStoreId)->getWebsiteId();
+        $requestWebsiteId = (int) $this->storeManager->getStore($storeId)->getWebsiteId();
+
+        if ($orderWebsiteId > 0
+            && $requestWebsiteId > 0
+            && $orderWebsiteId !== $requestWebsiteId) {
             throw new LocalizedException(
-                __('This order belongs to a different store.')
+                __('This order belongs to a different website.')
             );
         }
     }
@@ -326,12 +364,46 @@ class OrderAccessGuard
      * @param string $payload
      * @return string
      */
-    private function sign(string $payload): string
+    private function sign(string $payload, $storeId = null): string
     {
-        return hash_hmac(
-            'sha256',
-            'v1|cb|' . $payload,
-            (string) $this->config->getConfigData(Config::KEY_PRIVATE_KEY)
-        );
+        return hash_hmac('sha256', 'v1|cb|' . $payload, $this->signingKey($storeId));
+    }
+
+    /**
+     * The key secret, or a failure. An unset secret would otherwise sign with
+     * an empty HMAC key, and two signatures made with no key would match each
+     * other, so a token could be minted and accepted without a secret at all.
+     *
+     * The secret is resolved in the order's own store scope. The callback URL
+     * carries no store code and resolves to the default store, so reading the
+     * key in the current scope would make a token minted on one store
+     * unverifiable on another whenever the secret is set per store.
+     *
+     * @param int|string|null $storeId
+     * @return string
+     * @throws LocalizedException
+     */
+    private function signingKey($storeId = null): string
+    {
+        $key = (string) $this->config->getConfigData(Config::KEY_PRIVATE_KEY, $storeId);
+
+        if (trim($key) === '') {
+            throw new LocalizedException(
+                __('Razorpay key secret is not configured.')
+            );
+        }
+
+        return $key;
+    }
+
+    /**
+     * @param OrderInterface $order
+     * @return int|null
+     */
+    private function storeIdOf(OrderInterface $order)
+    {
+        $storeId = (int) $order->getStoreId();
+
+        return $storeId > 0 ? $storeId : null;
     }
 }

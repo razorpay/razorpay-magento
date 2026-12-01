@@ -57,14 +57,14 @@ Both resolvers refuse an order whose `store_id` differs from the current request
 
 | File | Change |
 | --- | --- |
-| `Model/Util/OrderAccessGuard.php` | callback token bound to entity id + increment id; `assertStore()` added; `assertPayable()` also rejects invoiced and paid orders |
+| `Model/Util/OrderAccessGuard.php` | callback token bound to `increment_id` + `rzp_order_id` + expiry, signed `v1|cb|` with the order's own store-scoped key secret; `assertStore()` compares websites rather than store views; `assertPayable()` also rejects invoiced and paid orders and fails closed on a missing payment record |
 | `Model/Util/CallerIdentity.php` | new: customer id from the GraphQL context, only for a customer token |
 | `Model/Util/PaymentGuard.php` | new: payment-to-order and amount check used by every confirmation path |
 | `Controller/Payment/Callback.php` | token and masked cart id redacted from logs; ownership moved to the payment path; repeated callback stays a success; state and payment-method check before mutation |
 | `Controller/Payment/Validate.php` | same re-entry behaviour; refuses with 409 instead of an unhandled exception |
 | `Cron/CancelPendingOrders.php` | never cancels an order that has an invoice, a paid total or a processing/complete/closed state, even without a webhook timestamp |
 | `Cron/UpdateOrdersToProcessingV2.php` | holds an order in `payment_review` when the payment cannot be verified |
-| `Controller/Payment/Order.php` | `is_hosted` default restored to `false` (it had been forced to `true`, disabling the embedded checkout) |
+| `Controller/Payment/Order.php` | `callback_token` added to the checkout response, minted for the Razorpay order created in the same request (`is_hosted` is unchanged from 4.2.5) |
 | `composer.json`, `CHANGELOG.md` | version 4.3.0, breaking-change note for guest GraphQL callers |
 
 ## Not in this patch
