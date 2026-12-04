@@ -45,7 +45,10 @@ an **engineer on a throwaway dev box**. Treat every run as potentially productio
 
 ## Workflow
 
-### Phase 0 — Locate the Magento root and run pre-flight
+### Phase 0 — Prerequisites & dependency gate (ALWAYS run first)
+
+This gate runs **before anything else** and must be passed before any install command.
+It checks all prerequisites and dependencies and clearly flags every discrepancy.
 
 1. Determine the Magento installation root (the directory containing `bin/magento`,
    `app/etc/env.php`, `composer.json`, `pub/`, `vendor/`). Ask the user if not obvious.
@@ -54,18 +57,44 @@ an **engineer on a throwaway dev box**. Treat every run as potentially productio
    ```
    python3 scripts/preflight.py preflight <magento_root>
    ```
-3. Read the verdict:
-   - **BLOCKED (any FAIL):** stop and resolve first. The common FAIL is an incompatible
-     **PHP version** — the plugin requires `7.*` or `^8.1` (PHP 7.x, or 8.1 up to <9.0);
-     `composer require` will refuse otherwise.
+   It checks: valid Magento root, Magento version (must be 2.x), deploy mode, **PHP
+   version** (must satisfy `7.*` or `^8.1` = PHP 7.x or 8.1 up to <9.0), **required PHP
+   extensions** (mysqli, mbstring, curl, xml, gd, bcmath, intl, soap), **Composer**
+   presence, **database connectivity**, and whether the plugin is already installed.
+3. Read the verdict and surface EVERY non-PASS item to the user explicitly:
+   - **BLOCKED (any FAIL):** do not install. Go to Phase 0.5 to remediate. Common FAILs:
+     incompatible/missing PHP, unsupported Magento major version, DB unreachable.
    - **PROCEED WITH CAUTION (WARN):** review each warning. A DB-connectivity warning means
-     `setup:upgrade` will fail. A "plugin already present" warning means this is a
-     re-install/upgrade — adjust accordingly.
-   - **READY:** continue.
+     `setup:upgrade` will fail. Missing PHP extensions can break Magento. A "plugin already
+     present" warning means this is a re-install/upgrade — treat it as such.
+   - **READY:** continue to Phase 1.
 4. Note the **Magento mode** from the report:
    - `developer` — `setup:di:compile` is optional.
    - `production` — `setup:di:compile` is required; treat the box as production and
      apply the full safety posture (backup + maintenance mode confirmations).
+
+### Phase 0.5 — Remediation with consent (only if Phase 0 flagged a fixable issue)
+
+When the pre-flight prints a **SUGGESTED REMEDIATION** for a FAIL/WARN (e.g. incompatible
+PHP, missing Composer, missing PHP extensions), do NOT proceed and do NOT fix silently.
+Instead:
+
+1. **Flag it clearly** — tell the user exactly what is wrong and why it blocks the install
+   (e.g. "PHP 8.0 is installed; the plugin needs 7.x or 8.1+; `composer require` will
+   refuse").
+2. **Explain the proposed fix** — show the exact remediation command from the report
+   (it is OS/package-manager aware) and what it will change on their system.
+3. **Ask for explicit permission** to run it. Installing or changing PHP/Composer/
+   extensions is a **system-modifying action** — never run it without an informed "yes".
+4. **Only after consent**, run the remediation command. For PHP, note that installing a
+   new version may also require switching the active CLI (e.g. `brew link …`,
+   `update-alternatives --config php`) and restarting PHP-FPM/web server — guide the user
+   through this.
+5. **Re-run Phase 0 pre-flight** to confirm the issue is resolved before continuing.
+
+Some issues cannot be auto-fixed and must be handed to the user: a **database that is
+down or has wrong credentials** (fix the DB / `env.php`, then re-run pre-flight), or a
+**non-2.x Magento** (unsupported — stop).
 
 ### Phase 1 — Confirm intent and safety (human checkpoint)
 
@@ -168,11 +197,15 @@ only proof the integration truly works; the command steps succeeding is not suff
 
 ## Hard rules (do not violate)
 
-1. Never disable 2FA, reset an admin password, or weaken any security control without an
+1. Always run the Phase 0 prerequisite gate first; never run an install command while any
+   FAIL is unresolved.
+2. Never install or change system packages (PHP, PHP extensions, Composer) without an
+   explicit, informed "yes" from the user. Show the exact command first.
+3. Never disable 2FA, reset an admin password, or weaken any security control without an
    explicit, informed confirmation, and never on a production store.
-2. Never run `setup:upgrade` on a production DB without confirming a backup exists.
-3. Never request, store, echo, or transmit Razorpay API keys or DB passwords. Keys are
+4. Never run `setup:upgrade` on a production DB without confirming a backup exists.
+5. Never request, store, echo, or transmit Razorpay API keys or DB passwords. Keys are
    entered by the human in the admin UI.
-4. Never edit Magento core (`vendor/magento/`) or the Razorpay SDK (`vendor/razorpay/
+6. Never edit Magento core (`vendor/magento/`) or the Razorpay SDK (`vendor/razorpay/
    razorpay/`) as part of installation.
-5. If any command fails, stop and report the real output — do not fabricate success.
+7. If any command fails, stop and report the real output — do not fabricate success.
