@@ -108,13 +108,8 @@ class Order extends \Razorpay\Magento\Controller\BaseController
         $this->webhookId       = null;
         $this->active_events   = [];
         $this->_storeManager   = $storeManager;
-
-        // Derive the webhook URL from the *configured* base URL only. Calling
-        // Store::getBaseUrl() here would resolve a store configured with the
-        // {{base_url}} placeholder from the request Host header, letting an
-        // anonymous caller influence the URL this controller registers.
-        // An empty value (null base) disables the self-heal below rather than
-        // producing a relative URL like "razorpay/payment/webhook".
+        $this->scopeConfig     = $scopeConfig;
+        
         $configuredBaseUrl     = $this->getConfiguredBaseUrl($storeManager);
 
         $this->webhookUrl      = ($configuredBaseUrl === null)
@@ -128,7 +123,6 @@ class Order extends \Razorpay\Magento\Controller\BaseController
         $this->trackPluginInstrumentation = $trackPluginInstrumentation;
         $this->orderAccessGuard           = $orderAccessGuard;
         $this->countryFactory             = $countryFactory;
-        $this->scopeConfig                = $scopeConfig;
     }
 
     /**
