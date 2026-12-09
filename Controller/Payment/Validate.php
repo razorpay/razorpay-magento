@@ -532,7 +532,22 @@ class Validate extends \Razorpay\Magento\Controller\BaseController implements Cs
     {
         $request = $this->fileGetContents();
 
-        return json_decode($request, true);
+        $decoded = json_decode($request, true);
+
+        // A body that is valid JSON but not an object/array (e.g. `"foo"` or
+        // `null`) decodes to a string or null and would trip the `array` return
+        // type, turning a malformed request into an unhandled TypeError / 500.
+        if (is_array($decoded) === false)
+        {
+            // Force json_last_error() to a non-zero value so the caller's
+            // malformed-body guard rejects the request instead of indexing
+            // into an empty array.
+            json_decode('!');
+
+            return [];
+        }
+
+        return $decoded;
     }
 
     // @codeCoverageIgnoreStart
