@@ -12,10 +12,17 @@
 - `Validate` verifies the signature against the order's own Razorpay order instead of a leftover session value.
 - An order can only be paid through the store it was placed on (`MAGM-R10`).
 - The callback token and the masked cart id are no longer written to the log, and the cancel cron no longer cancels invoiced or paid orders.
+- The storefront order controller no longer derives its webhook URL from the request Host header. It now builds the URL from the configured `web/unsecure/base_url` / `web/secure/base_url` only, and skips its self-heal registration entirely when the base URL still uses the `{{base_url}}` placeholder — so an anonymous request can no longer trigger a webhook re-point to an attacker-controlled host. The admin config-save observer remains the authoritative registration path (`ISS-3985262`).
+- A JSON request body that is valid but not an object/array (`"foo"`, `null`, a bare number) no longer causes an unhandled `TypeError` / HTTP 500 in the `Validate` and `Webhook` controllers; such bodies are now rejected as a malformed request (`ISS-3985262`).
 
 ### Changed
 - `placeRazorpayOrder` returns `callback_token`, and the `RazorpayOrder` GraphQL type exposes it.
-- Guest GraphQL integrations must send `masked_cart_id`; this is a breaking change for integrations that sent only `order_id`.
+- **Breaking — headless / GraphQL storefronts must be updated to this plugin version.** The GraphQL schema and order flow changed in 4.3.0, so a frontend built against an older plugin version will not work with 4.3.0 or later until it is updated:
+  - `placeRazorpayOrder` and `resetCart` now require `masked_cart_id` (guest) or a customer token. Requests that send only `order_id` get a `graphql-authorization` error.
+  - The response `callback_token` must be appended to the hosted checkout `callback_url` as `&token=<callback_token>`.
+  - The `RazorpayOrder` type gained `callback_token`, so regenerate GraphQL client types.
+  - After upgrading, re-run `bin/magento setup:upgrade` and `bin/magento setup:di:compile`.
+  - See the "Working with GraphQL" section of the README for the updated mutations.
 
 ## [4.2.5] - 2026-11-05
 

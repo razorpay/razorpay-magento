@@ -69,6 +69,22 @@ bin/magento cron:install
 
 Razorpay GraphQL Support added with Magento ver. 2.3.6
 
+> **Upgrade note — GraphQL schema changed in 4.3.0**
+>
+> The `placeRazorpayOrder` and `resetCart` mutations now require proof of order ownership, and
+> the `RazorpayOrder` type returns a new `callback_token` field. A headless frontend built
+> against an **older version of this plugin will not work** with 4.3.0 or later until it is updated:
+>
+> - `placeRazorpayOrder` and `resetCart` must send `masked_cart_id` for guest carts, or the
+>   customer token for a logged-in customer. Callers that send only `order_id` now get a
+>   `graphql-authorization` error.
+> - `callback_token` from the `placeRazorpayOrder` response must be appended to the hosted
+>   checkout `callback_url` as `&token=<callback_token>`.
+> - The `RazorpayOrder` type gained the `callback_token` field, so regenerate or refresh any
+>   GraphQL client types.
+>
+> Re-run `bin/magento setup:upgrade` and `bin/magento setup:di:compile` after upgrading.
+
 Order flow for placing Magento Order using Razorpay as payment method with GraphQL
 
 1. set Payment Method on Cart
