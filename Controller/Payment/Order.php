@@ -55,11 +55,21 @@ class Order extends \Razorpay\Magento\Controller\BaseController
     protected $trackPluginInstrumentation;
 
     /**
+     * @var \Razorpay\Magento\Model\Util\OrderAccessGuard
+     */
+    protected $orderAccessGuard;
+
+    /**
      * @var \Magento\Directory\Model\CountryFactory
      */
     private $countryFactory;
 
     private $iso3Cache = [];
+
+    /**
+     * @var \Magento\Framework\App\Config\ScopeConfigInterface
+     */
+    private $scopeConfig;
 
     /**
      * @param \Magento\Framework\App\Action\Context $context
@@ -79,7 +89,9 @@ class Order extends \Razorpay\Magento\Controller\BaseController
         \Magento\Store\Model\StoreManagerInterface $storeManager,
         \Psr\Log\LoggerInterface $logger,
         TrackPluginInstrumentation $trackPluginInstrumentation,
-        \Magento\Directory\Model\CountryFactory $countryFactory
+        \Magento\Directory\Model\CountryFactory $countryFactory,
+        \Razorpay\Magento\Model\Util\OrderAccessGuard $orderAccessGuard,
+        \Magento\Framework\App\Config\ScopeConfigInterface $scopeConfig
     )
     {
         parent::__construct(
@@ -96,22 +108,78 @@ class Order extends \Razorpay\Magento\Controller\BaseController
         $this->webhookId       = null;
         $this->active_events   = [];
         $this->_storeManager   = $storeManager;
-        $this->webhookUrl      = $this->_storeManager
-                                    ->getStore()
-                                    ->getBaseUrl(\Magento\Framework\UrlInterface::URL_TYPE_WEB) .
-                                    'razorpay/payment/webhook';
+        $this->scopeConfig     = $scopeConfig;
+        
+        $configuredBaseUrl     = $this->getConfiguredBaseUrl($storeManager);
+
+        $this->webhookUrl      = ($configuredBaseUrl === null)
+                                    ? ''
+                                    : $configuredBaseUrl . 'razorpay/payment/webhook';
 
         $this->webhooks = (object)[];
 
         $this->webhooks->entity = 'collection';
         $this->webhooks->items  = [];
         $this->trackPluginInstrumentation = $trackPluginInstrumentation;
+        $this->orderAccessGuard           = $orderAccessGuard;
         $this->countryFactory             = $countryFactory;
+    }
+
+    /**
+     * The store's base URL as configured in web/(un)secure/base_url, without
+     * resolving the {{base_url}} placeholder from the request Host header.
+     *
+     * Returns null when the configured value still contains the placeholder, so
+     * the caller can skip webhook registration rather than trust a
+     * request-derived URL. A null result is safe: the admin config-save observer
+     * (AfterConfigSaveObserver) remains the authoritative registration path.
+     *
+     * @param \Magento\Store\Model\StoreManagerInterface $storeManager
+     * @return string|null
+     */
+    private function getConfiguredBaseUrl(\Magento\Store\Model\StoreManagerInterface $storeManager)
+    {
+        try
+        {
+            $store = $storeManager->getStore();
+
+            $configuredBaseUrl = (string) $this->scopeConfig->getValue(
+                \Magento\Store\Model\Store::XML_PATH_SECURE_BASE_URL,
+                \Magento\Store\Model\ScopeInterface::SCOPE_STORE,
+                $store->getId()
+            );
+
+            if ($configuredBaseUrl === '')
+            {
+                $configuredBaseUrl = (string) $this->scopeConfig->getValue(
+                    \Magento\Store\Model\Store::XML_PATH_UNSECURE_BASE_URL,
+                    \Magento\Store\Model\ScopeInterface::SCOPE_STORE,
+                    $store->getId()
+                );
+            }
+        }
+        catch(\Exception $e)
+        {
+            return null;
+        }
+
+        if ($configuredBaseUrl === ''
+            || strpos($configuredBaseUrl, \Magento\Store\Model\Store::BASE_URL_PLACEHOLDER) !== false)
+        {
+            return null;
+        }
+
+        return rtrim($configuredBaseUrl, '/') . '/';
     }
 
     public function execute()
     {
-        if(empty($this->config->getConfigData('webhook_triggered_at')) === false)
+        // Self-heal the webhook registration, but only when the target URL is
+        // pinned in configuration. When it is not ({{base_url}} placeholder), skip
+        // it here — a request-derived URL must never reach the Razorpay webhook API
+        // from this unauthenticated controller.
+        if(empty($this->webhookUrl) === false
+            && empty($this->config->getConfigData('webhook_triggered_at')) === false)
         {
             $webhookTriggeredAt = (int) $this->config->getConfigData('webhook_triggered_at');
 
@@ -406,6 +474,7 @@ class Order extends \Razorpay\Magento\Controller\BaseController
                     'is_hosted'         => $merchantPreferences['is_hosted'],
                     'image'             => $merchantPreferences['image'],
                     'embedded_url'      => $merchantPreferences['embedded_url'],
+                    'callback_token'    => $this->orderAccessGuard->issueCallbackToken($mazeOrder, $rzpOrderId),
                 ];
 
                 $code = 200;
@@ -480,7 +549,7 @@ class Order extends \Razorpay\Magento\Controller\BaseController
     /**
      * getExistingWebhook.
      *
-     * @return return array
+     * @return array
      */
     private function getExistingWebhook()
     {
