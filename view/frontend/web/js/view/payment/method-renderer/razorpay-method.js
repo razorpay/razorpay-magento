@@ -11,9 +11,10 @@ define(
         'Magento_Checkout/js/action/place-order',
         'Magento_Checkout/js/model/full-screen-loader',
         'Magento_Ui/js/model/messageList',
-        'Magento_Customer/js/customer-data'
+        'Magento_Customer/js/customer-data',
+        'mage/translate'
     ],
-    function (Component, quote, $, ko, additionalValidators, setPaymentInformationAction, url, customer, placeOrderAction, fullScreenLoader, messageList,customerData) {
+    function (Component, quote, $, ko, additionalValidators, setPaymentInformationAction, url, customer, placeOrderAction, fullScreenLoader, messageList,customerData, $t) {
         'use strict';
 
         return Component.extend({
@@ -128,14 +129,6 @@ define(
 
                 self.renderIframe(rzpResponse);
 
-                this.isPaymentProcessing = $.Deferred();
-
-                $.when(this.isPaymentProcessing).fail(
-                    function (result) {
-                        self.handleError(result);
-                    }
-                );
-
                 return;
 
             },
@@ -224,6 +217,13 @@ define(
             getRzpOrderId: function (orderId) {
                 var self = this;
 
+                self.isPaymentProcessing = $.Deferred();
+                self.isPaymentProcessing.fail(function (result) {
+                    fullScreenLoader.stopLoader();
+                    self.handleError(result);
+                    self.isPlaceOrderActionAllowed(true);
+                });
+
                 // ✅ Return the Promise explicitly — wrapping inside generateDeviceId().then()
                 // made this implicitly async with no signal to callers. Explicit return makes
                 // the async contract visible and prevents silent regressions
@@ -251,7 +251,6 @@ define(
                                 } else {
                                     // ✅ Reject with structured Error, not raw message string
                                     reject(new Error(response.message));
-                                    self.isPaymentProcessing.reject(response.message);
                                 }
                             },
 
@@ -262,11 +261,15 @@ define(
                             error: function (response) {
                                 fullScreenLoader.stopLoader();
                                 // ✅ Reject with structured Error, not raw message string
-                                reject(new Error(response.message));
-                                self.isPaymentProcessing.reject(response.message);
+                                reject(new Error(
+                                    (response.responseJSON && response.responseJSON.message) ||
+                                    $t('Unable to create the Razorpay order. Please try again.')
+                                ));
                             }
                         });
                     });
+                }).catch(function (error) {
+                    self.isPaymentProcessing.reject(error.message);
                 });
             },
 
