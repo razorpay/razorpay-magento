@@ -5,25 +5,11 @@ namespace Razorpay\Magento\Model\System\Message;
 use Magento\Framework\Notification\MessageInterface;
 use Razorpay\Magento\Model\Config;
 use Requests;
+use Razorpay\Api\Api;
 
-// Include Requests only if not already defined
-if (class_exists('WpOrg\Requests\Autoload') === false)
+if (class_exists(Api::class) === false)
 {
     require_once __DIR__.'/../../../../Razorpay/Razorpay.php';
-}
-
-try
-{
-    \WpOrg\Requests\Autoload::register();
-
-    if (version_compare(Requests::VERSION, '1.6.0') === -1)
-    {
-        throw new Exception('Requests class found but did not match');
-    }
-}
-catch (\Exception $e)
-{
-    throw new Exception('Requests class found but did not match');
 }
 
 class UpgradeMessageNotification implements MessageInterface
