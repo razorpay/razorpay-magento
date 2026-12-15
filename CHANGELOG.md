@@ -5,24 +5,23 @@
 ## [4.3.0] - 2026-11-26
 
 ### Security
-- Every route that accepts an order id now proves that the caller owns the order, through the checkout session, the customer token, the masked cart id or a signed callback token (`MAGM-R01`, `MAGM-R02`, `MAGM-B01`, `MAGM-B02`, `MAGM-B03`).
-- `placeRazorpayOrder` and `resetCart` now require a customer token or `masked_cart_id`, refuse an order that is not in state `new` and payment method Razorpay, and `placeRazorpayOrder` reuses the Razorpay order already linked to the Magento order instead of replacing it.
-- The callback verifies the caller owns the order; its failure branch uses the session's last order and ignores the request id.
-- Every path that marks an order paid now checks that the payment belongs to the order's Razorpay order, is authorized or captured and not refunded, and that the Razorpay order amount matches the Magento grand total (`MAGM-R02`, `MAGM-B27`).
-- `Validate` verifies the signature against the order's own Razorpay order instead of a leftover session value.
-- An order can only be paid through the store it was placed on (`MAGM-R10`).
-- The callback token and the masked cart id are no longer written to the log, and the cancel cron no longer cancels invoiced or paid orders.
-- The storefront order controller no longer derives its webhook URL from the request Host header. It now builds the URL from the configured `web/unsecure/base_url` / `web/secure/base_url` only, and skips its self-heal registration entirely when the base URL still uses the `{{base_url}}` placeholder — so an anonymous request can no longer trigger a webhook re-point to an attacker-controlled host. The admin config-save observer remains the authoritative registration path (`ISS-3985262`).
-- A JSON request body that is valid but not an object/array (`"foo"`, `null`, a bare number) no longer causes an unhandled `TypeError` / HTTP 500 in the `Validate` and `Webhook` controllers; such bodies are now rejected as a malformed request (`ISS-3985262`).
+- Orders can now be read or acted on only by their owner, via checkout session, customer token, masked cart id or signed callback token.
+- `placeRazorpayOrder` and `resetCart` require a customer token or `masked_cart_id`, accept only `new` Razorpay orders, and reuse the existing Razorpay order.
+- Payment is marked paid only if it belongs to the order, is authorized or captured, is not refunded, and matches the Magento grand total.
+- Signature validation uses the order's own Razorpay order, not a leftover session value.
+- An order can be paid only through the store it was placed on.
+- Callback tokens and masked cart ids are no longer logged; the cancel cron no longer cancels invoiced or paid orders.
+- Webhook URLs come from the store base URL, never the request `Host` header. Registration is skipped while the base URL is still `{{base_url}}`, so an anonymous request cannot re-point webhooks.
+- Malformed JSON bodies are rejected as a bad request instead of returning HTTP 500.
 
 ### Changed
 - `placeRazorpayOrder` returns `callback_token`, and the `RazorpayOrder` GraphQL type exposes it.
-- **Breaking — headless / GraphQL storefronts must be updated to this plugin version.** The GraphQL schema and order flow changed in 4.3.0, so a frontend built against an older plugin version will not work with 4.3.0 or later until it is updated:
-  - `placeRazorpayOrder` and `resetCart` now require `masked_cart_id` (guest) or a customer token. Requests that send only `order_id` get a `graphql-authorization` error.
-  - The response `callback_token` must be appended to the hosted checkout `callback_url` as `&token=<callback_token>`.
-  - The `RazorpayOrder` type gained `callback_token`, so regenerate GraphQL client types.
-  - After upgrading, re-run `bin/magento setup:upgrade` and `bin/magento setup:di:compile`.
-  - See the "Working with GraphQL" section of the README for the updated mutations.
+- **Breaking — headless (GraphQL) storefronts must update.** A frontend built against an older plugin version will not work with 4.3.0+:
+  - `placeRazorpayOrder` and `resetCart` require `masked_cart_id` (guest) or a customer token; `order_id` alone returns `graphql-authorization`.
+  - Append `callback_token` to the hosted checkout `callback_url` as `&token=<callback_token>`.
+  - Regenerate GraphQL client types for the new `callback_token` field.
+  - Run `bin/magento setup:upgrade` and `bin/magento setup:di:compile`.
+  - See "Working with GraphQL" in the README.
 
 ## [4.2.5] - 2026-11-05
 
