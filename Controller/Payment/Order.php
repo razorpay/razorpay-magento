@@ -47,6 +47,19 @@ class Order extends \Razorpay\Magento\Controller\BaseController
     protected $webhooks;
 
     protected const THREE_DECIMAL_CURRENCIES = ["KWD", "OMR", "BHD"];
+
+    /**
+     * Bundle product types that are always treated as bundles.
+     *
+     * Magento's native bundle type only. Product type codes added by
+     * third-party bundle extensions are not known ahead of time, so the
+     * merchant supplies them through the "Custom Bundle Product Types"
+     * admin config field.
+     */
+    private const BASE_BUNDLE_PRODUCT_TYPES = [
+        BundleType::TYPE_CODE, // 'bundle'
+    ];
+
     private const MAX_DEVICE_ID_LENGTH       = 255;
     private const MAX_USER_AGENT_LENGTH      = 512;
     private const MAX_LINE_ITEM_NAME_LENGTH  = 125;
@@ -696,6 +709,44 @@ class Order extends \Razorpay\Magento\Controller\BaseController
         return (int) round((float) ($amount ?? 0) * 100);
     }
 
+    /**
+     * Bundle product type codes eligible for child line item handling.
+     *
+     * The native Magento bundle type is always included. Merchants running a
+     * third-party bundle extension get their product type codes added only
+     * when "Using Custom Bundle Extension" is enabled in the admin config;
+     * those codes are not known ahead of time, so they are merchant-supplied
+     * rather than hardcoded.
+     *
+     * Codes are trimmed, lowercased and de-duplicated because a product type
+     * code is matched case-insensitively against the order item's product type.
+     *
+     * @return string[]
+     */
+    private function getBundleProductTypes()
+    {
+        $bundleProductTypes = self::BASE_BUNDLE_PRODUCT_TYPES;
+
+        if ($this->config->isCustomBundleEnabled() === false)
+        {
+            return $bundleProductTypes;
+        }
+
+        $configured = (string) $this->config->getCustomBundleProductTypes();
+
+        foreach (explode(',', $configured) as $productType)
+        {
+            $productType = strtolower(trim($productType));
+
+            if ($productType !== '' && in_array($productType, $bundleProductTypes, true) === false)
+            {
+                $bundleProductTypes[] = $productType;
+            }
+        }
+
+        return $bundleProductTypes;
+    }
+
     private function buildLineItems($order)
     {
         $lineItems = [];
@@ -703,25 +754,34 @@ class Order extends \Razorpay\Magento\Controller\BaseController
         $mediaUrl = $this->_storeManager->getStore()
                         ->getBaseUrl(\Magento\Framework\UrlInterface::URL_TYPE_MEDIA);
         $bundleChildLineItemsEnabled = $this->config->isBundleChildLineItemsEnabled();
-
-        foreach ($order->getAllVisibleItems() as $item)
-        {
-            if ($bundleChildLineItemsEnabled &&
-                $item->getProductType() === BundleType::TYPE_CODE)
+        $visibleItems = $order->getAllVisibleItems();
+        foreach ($visibleItems as $item)
             {
-                $children = $item->getChildrenItems();
-
-                if (empty($children) === false)
+                // The bundle check is only meaningful when the feature is enabled,
+                // so the product type lookup is skipped entirely otherwise.
+                if ($bundleChildLineItemsEnabled === true)
                 {
-                    foreach ($this->buildBundleChildLineItems($item, $children, $mediaUrl) as $childLineItem)
+                    $bundleProductTypes = $this->getBundleProductTypes();
+                    
+                    if (in_array(strtolower((string) $item->getProductType()), $bundleProductTypes, true) === true)
                     {
-                        $lineItems[] = $childLineItem;
+                        $children = $item->getChildrenItems();
+        
+                        // Children can be empty when the item was loaded without the
+                        // sales order item collection, or the children were not
+                        // persisted. In that case the bundle falls back to its own
+                        // line item below.
+                        if (empty($children) === false)
+                        {
+                            foreach ($this->buildBundleChildLineItems($item, $children, $mediaUrl) as $childLineItem)
+                            {
+                                $lineItems[] = $childLineItem;
+                            }
+        
+                            continue;
+                        }
                     }
-
-                    continue;
                 }
-            }
-
             $lineItems[] = $this->buildLineItem($item, $mediaUrl);
         }
 
