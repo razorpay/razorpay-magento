@@ -25,6 +25,7 @@
                 <enable_update_order_cron_v1>1</enable_update_order_cron_v1>
                 <enable_debug_mode>0</enable_debug_mode>
                 <enable_bundle_child_line_items>0</enable_bundle_child_line_items>
+                <enable_custom_bundle>0</enable_custom_bundle>
             </razorpay>
         </payment>
     </default>
