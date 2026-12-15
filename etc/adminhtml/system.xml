@@ -196,6 +196,26 @@
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                     <config_path>payment/razorpay/enable_bundle_child_line_items</config_path>
                 </field>
+                <field id="enable_custom_bundle" translate="label" type="select" sortOrder="103" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Using Custom Bundle Extension</label>
+                    <comment><![CDATA[Set to "Yes" if your store uses a third-party bundle extension with its own product type (for example tight bundle, fixed bundle or custom bundle). Magento's native <code>bundle</code> type is always supported.]]></comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <config_path>payment/razorpay/enable_custom_bundle</config_path>
+                    <depends>
+                        <field id="enable_bundle_child_line_items">1</field>
+                    </depends>
+                </field>
+                <field id="custom_bundle_product_types" translate="label" type="text" sortOrder="104" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Custom Bundle Product Types</label>
+                    <comment><![CDATA[Comma-separated product type codes added by your bundle extension, for example <code>tightbundle,fixedbundle,custombundle</code>. Leave empty to use only Magento's native <code>bundle</code> type.]]></comment>
+                    <config_path>payment/razorpay/custom_bundle_product_types</config_path>
+                    <frontend_model>Razorpay\Magento\Model\FormFieldTrack</frontend_model>
+                    <validate>validate-product-type-codes</validate>
+                    <depends>
+                        <field id="enable_bundle_child_line_items">1</field>
+                        <field id="enable_custom_bundle">1</field>
+                    </depends>
+                </field>
             </group>
         </section>
     </system>

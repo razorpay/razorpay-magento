@@ -6,7 +6,6 @@ use Razorpay\Api\Api;
 use Razorpay\Magento\Model\PaymentMethod;
 use Magento\Framework\Controller\ResultFactory;
 use Razorpay\Magento\Model\TrackPluginInstrumentation;
-use Razorpay\Magento\Model\Util\BundleChildLogger;
 use Magento\Bundle\Model\Product\Type as BundleType;
 
 class Order extends \Razorpay\Magento\Controller\BaseController
@@ -50,18 +49,15 @@ class Order extends \Razorpay\Magento\Controller\BaseController
     protected const THREE_DECIMAL_CURRENCIES = ["KWD", "OMR", "BHD"];
 
     /**
-     * Product types treated as bundles for child line item handling.
+     * Bundle product types that are always treated as bundles.
      *
-     * Magento's native bundle type plus the bundle types added by common
-     * custom bundle extensions (tight bundle, fixed bundle, custom
-     * bundle). An order item of any of these types is exploded into its
-     * child line items when the feature flag is enabled.
+     * Magento's native bundle type only. Product type codes added by
+     * third-party bundle extensions are not known ahead of time, so the
+     * merchant supplies them through the "Custom Bundle Product Types"
+     * admin config field.
      */
-    private const BUNDLE_PRODUCT_TYPES = [
+    private const BASE_BUNDLE_PRODUCT_TYPES = [
         BundleType::TYPE_CODE, // 'bundle'
-        'tightbundle',
-        'fixedbundle',
-        'custombundle',
     ];
 
     private const MAX_DEVICE_ID_LENGTH       = 255;
@@ -70,11 +66,6 @@ class Order extends \Razorpay\Magento\Controller\BaseController
     private const MAX_LINE_ITEM_SKU_LENGTH   = 128;
 
     protected $trackPluginInstrumentation;
-
-    /**
-     * @var BundleChildLogger
-     */
-    private $bundleChildLogger;
 
     /**
      * @var \Magento\Directory\Model\CountryFactory
@@ -101,8 +92,7 @@ class Order extends \Razorpay\Magento\Controller\BaseController
         \Magento\Store\Model\StoreManagerInterface $storeManager,
         \Psr\Log\LoggerInterface $logger,
         TrackPluginInstrumentation $trackPluginInstrumentation,
-        \Magento\Directory\Model\CountryFactory $countryFactory,
-        BundleChildLogger $bundleChildLogger
+        \Magento\Directory\Model\CountryFactory $countryFactory
     )
     {
         parent::__construct(
@@ -130,7 +120,6 @@ class Order extends \Razorpay\Magento\Controller\BaseController
         $this->webhooks->items  = [];
         $this->trackPluginInstrumentation = $trackPluginInstrumentation;
         $this->countryFactory             = $countryFactory;
-        $this->bundleChildLogger          = $bundleChildLogger;
     }
 
     public function execute()
@@ -651,6 +640,44 @@ class Order extends \Razorpay\Magento\Controller\BaseController
         return (int) round((float) ($amount ?? 0) * 100);
     }
 
+    /**
+     * Bundle product type codes eligible for child line item handling.
+     *
+     * The native Magento bundle type is always included. Merchants running a
+     * third-party bundle extension get their product type codes added only
+     * when "Using Custom Bundle Extension" is enabled in the admin config;
+     * those codes are not known ahead of time, so they are merchant-supplied
+     * rather than hardcoded.
+     *
+     * Codes are trimmed, lowercased and de-duplicated because a product type
+     * code is matched case-insensitively against the order item's product type.
+     *
+     * @return string[]
+     */
+    private function getBundleProductTypes()
+    {
+        $bundleProductTypes = self::BASE_BUNDLE_PRODUCT_TYPES;
+
+        if ($this->config->isCustomBundleEnabled() === false)
+        {
+            return $bundleProductTypes;
+        }
+
+        $configured = (string) $this->config->getCustomBundleProductTypes();
+
+        foreach (explode(',', $configured) as $productType)
+        {
+            $productType = strtolower(trim($productType));
+
+            if ($productType !== '' && in_array($productType, $bundleProductTypes, true) === false)
+            {
+                $bundleProductTypes[] = $productType;
+            }
+        }
+
+        return $bundleProductTypes;
+    }
+
     private function buildLineItems($order)
     {
         $lineItems = [];
@@ -659,84 +686,33 @@ class Order extends \Razorpay\Magento\Controller\BaseController
                         ->getBaseUrl(\Magento\Framework\UrlInterface::URL_TYPE_MEDIA);
         $bundleChildLineItemsEnabled = $this->config->isBundleChildLineItemsEnabled();
         $visibleItems = $order->getAllVisibleItems();
-        $bundleParentCount = 0;
-
-        $this->bundleChildLogger->info('buildLineItems started', [
-            'magento_order_id'   => $order->getEntityId(),
-            'increment_id'       => $order->getIncrementId(),
-            'flag_enabled'       => (int) $bundleChildLineItemsEnabled,
-            'visible_item_count' => count($visibleItems),
-        ]);
-
         foreach ($visibleItems as $item)
-        {
-            $productType = (string) $item->getProductType();
-            $isBundle    = in_array($productType, self::BUNDLE_PRODUCT_TYPES, true);
-
-            // Logged before the branch so that items which never enter the
-            // bundle path (non-bundle type, or flag disabled) are still visible.
-            $this->bundleChildLogger->info('visible item evaluated', [
-                'item_id'               => $item->getItemId(),
-                'sku'                   => $item->getSku(),
-                'name'                  => $item->getName(),
-                'product_type'          => $productType,
-                'is_bundle'             => (int) $isBundle,
-                'flag_enabled'          => (int) $bundleChildLineItemsEnabled,
-                'will_explode_children' => (int) ($bundleChildLineItemsEnabled && $isBundle),
-                'qty_ordered'           => (int) $item->getQtyOrdered(),
-                'parent_item_id'        => $item->getParentItemId(),
-                'has_children_flag'     => (int) $item->getHasChildren(),
-            ]);
-
-            if ($bundleChildLineItemsEnabled && $isBundle)
             {
-                $bundleParentCount++;
-                $children = $item->getChildrenItems();
-
-                // Why children can be empty: Magento links child rows to their
-                // parent in the sales order item collection. If the item was
-                // loaded without that collection, or the children were not
-                // persisted, this is empty and the bundle is skipped below.
-                $this->bundleChildLogger->info('bundle parent amounts and children', [
-                    'parent_item_id'    => $item->getItemId(),
-                    'parent_price'      => $item->getPrice(),
-                    'parent_discount'   => $item->getDiscountAmount(),
-                    'parent_tax'        => $item->getTaxAmount(),
-                    'children_count'    => is_array($children) ? count($children) : 0,
-                    'children_item_ids' => $this->childItemIds($children),
-                ]);
-
-                if (empty($children) === false)
+                // The bundle check is only meaningful when the feature is enabled,
+                // so the product type lookup is skipped entirely otherwise.
+                if ($bundleChildLineItemsEnabled === true)
                 {
-                    $childLineItems = $this->buildBundleChildLineItems($item, $children, $mediaUrl);
-
-                    foreach ($childLineItems as $childLineItem)
+                    $bundleProductTypes = $this->getBundleProductTypes();
+                    
+                    if (in_array(strtolower((string) $item->getProductType()), $bundleProductTypes, true) === true)
                     {
-                        $lineItems[] = $childLineItem;
+                        $children = $item->getChildrenItems();
+        
+                        // Children can be empty when the item was loaded without the
+                        // sales order item collection, or the children were not
+                        // persisted. In that case the bundle falls back to its own
+                        // line item below.
+                        if (empty($children) === false)
+                        {
+                            foreach ($this->buildBundleChildLineItems($item, $children, $mediaUrl) as $childLineItem)
+                            {
+                                $lineItems[] = $childLineItem;
+                            }
+        
+                            continue;
+                        }
                     }
-
-                    $this->bundleChildLogger->info('bundle children converted to line items', [
-                        'parent_item_id'    => $item->getItemId(),
-                        'parent_sku'        => $item->getSku(),
-                        'children_count'    => count($children),
-                        'child_line_items'  => count($childLineItems),
-                        'child_skus'        => array_column($childLineItems, 'sku'),
-                    ]);
-
-                    continue;
                 }
-
-                $this->bundleChildLogger->warning(
-                    'bundle parent has no children - falling back to parent line item',
-                    [
-                        'parent_item_id' => $item->getItemId(),
-                        'parent_sku'     => $item->getSku(),
-                        'product_type'   => $productType,
-                        'parent_qty'     => (int) $item->getQtyOrdered(),
-                    ]
-                );
-            }
-
             $lineItems[] = $this->buildLineItem($item, $mediaUrl);
         }
 
@@ -745,38 +721,7 @@ class Order extends \Razorpay\Magento\Controller\BaseController
             $lineItems = $this->mergeLineItemsBySku($lineItems);
         }
 
-        $this->bundleChildLogger->info('buildLineItems finished', [
-            'magento_order_id'   => $order->getEntityId(),
-            'increment_id'       => $order->getIncrementId(),
-            'bundle_parents'     => $bundleParentCount,
-            'line_items_count'   => count($lineItems),
-            'line_item_skus'     => array_column($lineItems, 'sku'),
-        ]);
-
         return $lineItems;
-    }
-
-    /**
-     * Collect child item ids for logging.
-     *
-     * @param mixed $children
-     * @return array
-     */
-    private function childItemIds($children)
-    {
-        if (is_array($children) === false || empty($children))
-        {
-            return [];
-        }
-
-        $ids = [];
-
-        foreach ($children as $child)
-        {
-            $ids[] = $child->getItemId();
-        }
-
-        return $ids;
     }
 
     /**
@@ -824,13 +769,6 @@ class Order extends \Razorpay\Magento\Controller\BaseController
                 $totalQty
             );
             $grouped[$sku]['quantity'] = $totalQty;
-
-            $this->bundleChildLogger->info('line items merged by sku', [
-                'sku'       => $sku,
-                'new_qty'   => $totalQty,
-                'price'     => $grouped[$sku]['price'],
-                'offer_price' => $grouped[$sku]['offer_price'],
-            ]);
         }
 
         return array_values($grouped);
@@ -888,27 +826,7 @@ class Order extends \Razorpay\Magento\Controller\BaseController
                 'tax_amount'  => intdiv($allAllocations['tax_amount'][$index], $childQty),
             ];
 
-            $childLineItem = $this->buildLineItem(
-                $childItem,
-                $mediaUrl,
-                $amounts,
-                true,
-                $childProducts[$index]
-            );
-            $lineItems[] = $childLineItem;
-
-            $this->bundleChildLogger->info('bundle child allocated', [
-                'parent_item_id'   => $parentItem->getItemId(),
-                'child_item_id'    => $childItem->getItemId(),
-                'child_product_id' => $childItem->getProductId(),
-                'child_sku'        => $childLineItem['sku'],
-                'child_name'       => $childLineItem['name'],
-                'child_qty'        => $childQty,
-                'weight'           => $weights[$index],
-                'price'            => $childLineItem['price'],
-                'offer_price'      => $childLineItem['offer_price'],
-                'tax_amount'       => $childLineItem['tax_amount'],
-            ]);
+            $lineItems[] = $this->buildLineItem($childItem, $mediaUrl, $amounts, true, $childProducts[$index]);
         }
 
         return $lineItems;

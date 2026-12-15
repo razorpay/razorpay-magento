@@ -29,6 +29,8 @@ class Config
     const ENABLE_UPDATE_ORDER_CRON_V1 = 'enable_update_order_cron_v1';
     const ENABLED_DEBUG_MODE = 'enable_debug_mode';
     const ENABLE_BUNDLE_CHILD_LINE_ITEMS = 'enable_bundle_child_line_items';
+    const ENABLE_CUSTOM_BUNDLE = 'enable_custom_bundle';
+    const CUSTOM_BUNDLE_PRODUCT_TYPES = 'custom_bundle_product_types';
     /**
      * @var string
      */
@@ -154,6 +156,38 @@ class Config
     {
         return (bool) (int) $this->getConfigData(
             self::ENABLE_BUNDLE_CHILD_LINE_ITEMS,
+            $this->storeId
+        );
+    }
+
+    /**
+     * Whether the merchant uses a third-party custom bundle extension.
+     *
+     * When disabled, only Magento's native "bundle" product type is treated
+     * as a bundle and the custom product type codes are ignored.
+     *
+     * @return bool
+     */
+    public function isCustomBundleEnabled()
+    {
+        return (bool) (int) $this->getConfigData(
+            self::ENABLE_CUSTOM_BUNDLE,
+            $this->storeId
+        );
+    }
+
+    /**
+     * Product type codes added by third-party bundle extensions.
+     *
+     * Returned as the merchant entered them (comma-separated). The caller is
+     * responsible for splitting and normalising the list.
+     *
+     * @return string
+     */
+    public function getCustomBundleProductTypes()
+    {
+        return (string) $this->getConfigData(
+            self::CUSTOM_BUNDLE_PRODUCT_TYPES,
             $this->storeId
         );
     }

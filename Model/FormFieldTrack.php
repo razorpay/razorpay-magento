@@ -262,6 +262,21 @@ class FormFieldTrack extends \Magento\Config\Block\System\Config\Form\Field
                     var timeout = parseFloat($('#' + 'payment_us_razorpay_pending_orders_timeout').val());
                     return isNaN(age) || age > timeout;
                 }, $.mage.__('Pending Orders Age must be greater than Pending Orders Timeout.'));
+                $.validator.addMethod('validate-product-type-codes', function(value, element) {
+                    if (value == '') {
+                        return true;
+                    }
+
+                    var entries = String(value).split(',');
+
+                    for (var i = 0; i < entries.length; i++) {
+                        if (/^[A-Za-z0-9_-]+$/.test(entries[i].trim()) === false) {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                }, $.mage.__('Enter comma-separated product type codes using only letters, digits, underscores or hyphens.'));
                     });
 						//]]>
 						</script>
