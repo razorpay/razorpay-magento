@@ -237,11 +237,10 @@ class PaymentMethod extends \Magento\Payment\Model\Method\AbstractMethod
 
         $reason = (!empty($creditmemo['comment_text'])) ? $creditmemo['comment_text'] : 'Refunded by site admin';
 
-        $refundId = $payment->getTransactionId();
+        // Transaction ID is the Razorpay payment ID - use it directly without truncation
+        $paymentId = $payment->getTransactionId();
 
-        $this->_logger->info('Razorpay Refund - Transaction ID:' . $refundId);
-
-        $paymentId = substr($refundId, 0, -7);
+        $this->_logger->info('Razorpay Refund - Payment ID:' . $paymentId);
 
         try
         {
