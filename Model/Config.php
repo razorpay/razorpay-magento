@@ -4,6 +4,7 @@ namespace Razorpay\Magento\Model;
 
 use \Magento\Framework\App\Config\ScopeConfigInterface;
 use \Magento\Framework\App\Config\Storage\WriterInterface;
+use \Magento\Framework\Encryption\EncryptorInterface;
 
 class Config
 {
@@ -42,6 +43,11 @@ class Config
     protected $configWriter;
 
     /**
+     * @var EncryptorInterface
+     */
+    protected $encryptor;
+
+    /**
      * @var int
      */
     protected $storeId = null;
@@ -51,10 +57,12 @@ class Config
      */
     public function __construct(
         ScopeConfigInterface $scopeConfig,
-        WriterInterface $configWriter
+        WriterInterface $configWriter,
+        EncryptorInterface $encryptor
     ) {
         $this->scopeConfig = $scopeConfig;
         $this->configWriter = $configWriter;
+        $this->encryptor = $encryptor;
     }
 
     /**
@@ -172,10 +180,27 @@ class Config
             $storeId = $this->storeId;
         }
 
+        // print_r($storeId);
         $code = $this->methodCode;
 
         $path = 'payment/' . $code . '/' . $field;
-        return $this->scopeConfig->getValue($path, \Magento\Store\Model\ScopeInterface::SCOPE_STORE, $storeId);
+        $value = $this->scopeConfig->getValue($path, \Magento\Store\Model\ScopeInterface::SCOPE_STORE, $storeId);
+
+        if (in_array($field, [self::KEY_PRIVATE_KEY, self::WEBHOOK_SECRET], true)
+            && is_string($value)
+            && $value !== '')
+        {
+            try {
+                $decryptedValue = $this->encryptor->decrypt($value);
+                if ($decryptedValue !== '') {
+                    return $decryptedValue;
+                }
+            } catch (\Throwable $e) {
+                // Keep compatibility with installations that have not run the migration yet.
+            }
+        }
+
+        return $value;
     }
 
     /**
@@ -193,7 +218,25 @@ class Config
 
         $path = 'payment/' . $code . '/' . $field;
 
+        if (in_array($field, [self::KEY_PRIVATE_KEY, self::WEBHOOK_SECRET], true)
+            && is_string($value)
+            && $value !== ''
+            && $this->isEncryptedValue($value) === false)
+        {
+            $value = $this->encryptor->encrypt($value);
+        }
+
+        $writer = new \Zend_Log_Writer_Stream(BP . '/var/log/hey.log');
+        $logger = new \Zend_Log();
+        $logger->addWriter($writer);
+        $logger->info(print_r($this->isEncryptedValue($value)));
+
         return $this->configWriter->save($path, $value);
+    }
+
+    private function isEncryptedValue(string $value): bool
+    {
+        return preg_match('/^\\d+:\\d+:[^:]+(?::[^:]+)?$/', $value) === 1;
     }
 
     /**

@@ -87,9 +87,10 @@
                     <frontend_model>Razorpay\Magento\Model\FormFieldTrack</frontend_model>
                     <validate>required-entry</validate>
                 </field>
-                <field id="key_secret" translate="label" type="text" sortOrder="4" showInDefault="1" showInWebsite="1" showInStore="0">
+                <field id="key_secret" translate="label" type="obscure" sortOrder="4" showInDefault="1" showInWebsite="1" showInStore="0">
                     <label>API Key Secret</label>
                     <comment>**Required (Enter test key secret for testing)**</comment>
+                    <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
                     <frontend_model>Razorpay\Magento\Model\FormFieldTrack</frontend_model>
                     <validate>required-entry</validate>
                     <config_path>payment/razorpay/key_secret</config_path>
@@ -134,9 +135,10 @@
                     <validate>required-entry</validate>
                     <config_path>payment/razorpay/enable_webhook</config_path>
                 </field>
-                <field id="webhook_secret" translate="label" type="text" sortOrder="5" showInDefault="0" showInWebsite="0" showInStore="0">
+                <field id="webhook_secret" translate="label" type="obscure" sortOrder="5" showInDefault="0" showInWebsite="0" showInStore="0">
                     <label>Webhook Secret</label>
                     <comment>This field has to match the one set in dashboard.razorpay.com/webhooks</comment>
+                    <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
                     <config_path>payment/razorpay/webhook_secret</config_path>
                     <frontend_model>Razorpay\Magento\Model\FormFieldTrack</frontend_model>
                     <validate>required-entry</validate>
