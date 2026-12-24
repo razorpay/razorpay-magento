@@ -4,6 +4,7 @@ namespace Razorpay\Magento\Model;
 
 use \Magento\Framework\App\Config\ScopeConfigInterface;
 use \Magento\Framework\App\Config\Storage\WriterInterface;
+use \Magento\Framework\Encryption\EncryptorInterface;
 
 class Config
 {
@@ -42,6 +43,11 @@ class Config
     protected $configWriter;
 
     /**
+     * @var EncryptorInterface
+     */
+    protected $encryptor;
+
+    /**
      * @var int
      */
     protected $storeId = null;
@@ -51,10 +57,12 @@ class Config
      */
     public function __construct(
         ScopeConfigInterface $scopeConfig,
-        WriterInterface $configWriter
+        WriterInterface $configWriter,
+        EncryptorInterface $encryptor
     ) {
         $this->scopeConfig = $scopeConfig;
         $this->configWriter = $configWriter;
+        $this->encryptor = $encryptor;
     }
 
     /**
@@ -175,7 +183,27 @@ class Config
         $code = $this->methodCode;
 
         $path = 'payment/' . $code . '/' . $field;
-        return $this->scopeConfig->getValue($path, \Magento\Store\Model\ScopeInterface::SCOPE_STORE, $storeId);
+        $value = $this->scopeConfig->getValue($path, \Magento\Store\Model\ScopeInterface::SCOPE_STORE, $storeId);
+
+        if (in_array($field, [self::KEY_PRIVATE_KEY, self::WEBHOOK_SECRET], true)
+            && is_string($value)
+            && $value !== ''
+            && $this->isEncryptedValue($value)
+        ) {
+            try {
+                $decryptedValue = $this->encryptor->decrypt($value);
+            } catch (\Throwable $e) {
+                throw new \RuntimeException('Unable to decrypt Razorpay configuration secret.', 0, $e);
+            }
+
+            if ($decryptedValue === '') {
+                throw new \RuntimeException('Unable to decrypt Razorpay configuration secret.');
+            }
+
+            return $decryptedValue;
+        }
+
+        return $value;
     }
 
     /**
@@ -193,7 +221,20 @@ class Config
 
         $path = 'payment/' . $code . '/' . $field;
 
+        if (in_array($field, [self::KEY_PRIVATE_KEY, self::WEBHOOK_SECRET], true)
+            && is_string($value)
+            && $value !== ''
+            && $this->isEncryptedValue($value) === false)
+        {
+            $value = $this->encryptor->encrypt($value);
+        }
+
         return $this->configWriter->save($path, $value);
+    }
+
+    private function isEncryptedValue(string $value): bool
+    {
+        return preg_match('/^\\d+:\\d+:[^:]+(?::[^:]+)?$/', $value) === 1;
     }
 
     /**
