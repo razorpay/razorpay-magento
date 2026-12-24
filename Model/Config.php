@@ -180,7 +180,6 @@ class Config
             $storeId = $this->storeId;
         }
 
-        // print_r($storeId);
         $code = $this->methodCode;
 
         $path = 'payment/' . $code . '/' . $field;
@@ -188,16 +187,20 @@ class Config
 
         if (in_array($field, [self::KEY_PRIVATE_KEY, self::WEBHOOK_SECRET], true)
             && is_string($value)
-            && $value !== '')
-        {
+            && $value !== ''
+            && $this->isEncryptedValue($value)
+        ) {
             try {
                 $decryptedValue = $this->encryptor->decrypt($value);
-                if ($decryptedValue !== '') {
-                    return $decryptedValue;
-                }
             } catch (\Throwable $e) {
-                // Keep compatibility with installations that have not run the migration yet.
+                throw new \RuntimeException('Unable to decrypt Razorpay configuration secret.', 0, $e);
             }
+
+            if ($decryptedValue === '') {
+                throw new \RuntimeException('Unable to decrypt Razorpay configuration secret.');
+            }
+
+            return $decryptedValue;
         }
 
         return $value;
@@ -225,11 +228,6 @@ class Config
         {
             $value = $this->encryptor->encrypt($value);
         }
-
-        $writer = new \Zend_Log_Writer_Stream(BP . '/var/log/hey.log');
-        $logger = new \Zend_Log();
-        $logger->addWriter($writer);
-        $logger->info(print_r($this->isEncryptedValue($value)));
 
         return $this->configWriter->save($path, $value);
     }
