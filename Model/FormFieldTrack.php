@@ -18,7 +18,7 @@ class FormFieldTrack extends \Magento\Config\Block\System\Config\Form\Field
 
     protected function _getElementHtml(AbstractElement $element)
     {		
-        $baseUrl = $this->_storeManager->getStore()->getBaseUrl(\Magento\Framework\UrlInterface::URL_TYPE_WEB);
+        $analyticsUrl = $this->getUrl('razorpay/payment/formDataAnalytics');
 
         $comment = $element->getComment();
 
@@ -51,10 +51,10 @@ class FormFieldTrack extends \Magento\Config\Block\System\Config\Form\Field
 
                                 //Send event 
                                 $.ajax({
-                                    url: '". $baseUrl ."razorpay/payment/FormDataAnalytics',
+                                    url: '". $analyticsUrl ."',
                                     type: 'POST',
                                     dataType: 'json',
-                                    data: { 
+                                    data: { 'form_key': window.FORM_KEY,
                                         'event': 'Form Field Focused', 
                                         'properties': onFocusData
                                     }
@@ -90,10 +90,10 @@ class FormFieldTrack extends \Magento\Config\Block\System\Config\Form\Field
                                             
                                             // Send event
                                             $.ajax({
-                                                url: '". $baseUrl ."razorpay/payment/FormDataAnalytics',
+                                                url: '". $analyticsUrl ."',
                                                 type: 'POST',
                                                 dataType: 'json',
-                                                data: { 
+                                                data: { 'form_key': window.FORM_KEY,
                                                     event: 'Form Field Validation Error', 
                                                     properties: validationData 
                                                 }
@@ -131,10 +131,10 @@ class FormFieldTrack extends \Magento\Config\Block\System\Config\Form\Field
                                             
                                             // Send event 
                                             $.ajax({
-                                                url: '". $baseUrl ."razorpay/payment/FormDataAnalytics',
+                                                url: '". $analyticsUrl ."',
                                                 type: 'POST',
                                                 dataType: 'json',
-                                                data: {
+                                                data: { 'form_key': window.FORM_KEY,
                                                     event: 'Form Field Validation Error',
                                                     properties: validationData
                                                 }
@@ -176,10 +176,10 @@ class FormFieldTrack extends \Magento\Config\Block\System\Config\Form\Field
 
                                             // Send event
                                             $.ajax({
-                                                url: '". $baseUrl ."razorpay/payment/FormDataAnalytics',
+                                                url: '". $analyticsUrl ."',
                                                 type: 'POST',
                                                 dataType: 'json',
-                                                data: {
+                                                data: { 'form_key': window.FORM_KEY,
                                                     event: 'Form Field Validation Error',
                                                     properties: validationData
                                                 }
@@ -240,11 +240,11 @@ class FormFieldTrack extends \Magento\Config\Block\System\Config\Form\Field
                                     if (result && result.size>0){
                                         // Send empty form fields when Save Config clicked event
                                         $.ajax({
-                                            url: '". $baseUrl ."razorpay/payment/FormDataAnalytics',
+                                            url: '". $analyticsUrl ."',
                                             type: 'POST',
                                             async: false,
                                             dataType: 'json',
-                                            data: { 
+                                            data: { 'form_key': window.FORM_KEY,
                                                 event : 'Empty Form Fields',
                                                 properties : Object.fromEntries(result)
                                             },

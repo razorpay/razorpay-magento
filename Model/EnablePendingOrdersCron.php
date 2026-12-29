@@ -21,7 +21,7 @@ class EnablePendingOrdersCron extends \Magento\Config\Block\System\Config\Form\F
 
     protected function _getElementHtml(AbstractElement $element)
     {
-		$baseUrl = $this->_storeManager->getStore()->getBaseUrl(\Magento\Framework\UrlInterface::URL_TYPE_WEB);
+		$analyticsUrl = $this->getUrl('razorpay/payment/formDataAnalytics');
 		$copyButton = "<span class='rzp-pending-order-cron-to-clipboard' style='background-color: #337ab7; color: white; border: none;cursor: pointer; padding: 2px 4px; text-decoration: none;display: inline-block;'>Copy Cron</span>
 						<script type='text/javascript'>
 						//<![CDATA[
@@ -41,10 +41,10 @@ class EnablePendingOrdersCron extends \Magento\Config\Block\System\Config\Form\F
 
 									// Send copy cron clicked track event 
 									$.ajax({
-										url: '". $baseUrl ."razorpay/payment/FormDataAnalytics',
+										url: '". $analyticsUrl ."',
 										type: 'POST',
 										dataType: 'json',
-										data: {
+										data: { 'form_key': window.FORM_KEY,
 											event: 'Copy Cron Clicked',
 											properties:	{
 												'store_name': $('#payment_us_razorpay_merchant_name_override').val(),

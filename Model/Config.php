@@ -4,6 +4,8 @@ namespace Razorpay\Magento\Model;
 
 use \Magento\Framework\App\Config\ScopeConfigInterface;
 use \Magento\Framework\App\Config\Storage\WriterInterface;
+use \Magento\Framework\Encryption\EncryptorInterface;
+use \Psr\Log\LoggerInterface;
 
 class Config
 {
@@ -42,6 +44,16 @@ class Config
     protected $configWriter;
 
     /**
+     * @var EncryptorInterface
+     */
+    protected $encryptor;
+
+    /**
+     * @var LoggerInterface
+     */
+    protected $logger;
+
+    /**
      * @var int
      */
     protected $storeId = null;
@@ -51,10 +63,14 @@ class Config
      */
     public function __construct(
         ScopeConfigInterface $scopeConfig,
-        WriterInterface $configWriter
+        WriterInterface $configWriter,
+        EncryptorInterface $encryptor,
+        LoggerInterface $logger
     ) {
         $this->scopeConfig = $scopeConfig;
         $this->configWriter = $configWriter;
+        $this->encryptor = $encryptor;
+        $this->logger = $logger;
     }
 
     /**
@@ -175,7 +191,38 @@ class Config
         $code = $this->methodCode;
 
         $path = 'payment/' . $code . '/' . $field;
-        return $this->scopeConfig->getValue($path, \Magento\Store\Model\ScopeInterface::SCOPE_STORE, $storeId);
+        $value = $this->scopeConfig->getValue($path, \Magento\Store\Model\ScopeInterface::SCOPE_STORE, $storeId);
+
+        if (in_array($field, [self::KEY_PRIVATE_KEY, self::WEBHOOK_SECRET], true)
+            && is_string($value)
+            && $value !== ''
+            && $this->isEncryptedValue($value)
+        ) {
+            $decryptionFailed = false;
+            try {
+                $decryptedValue = (string) $this->encryptor->decrypt($value);
+            } catch (\Throwable $e) {
+                $decryptedValue = '';
+                $decryptionFailed = true;
+                $this->logger->warning('Unable to decrypt Razorpay configuration secret.', [
+                    'field' => $field,
+                    'exception' => get_class($e),
+                ]);
+            }
+
+            if ($decryptedValue === '') {
+                if ($decryptionFailed === false) {
+                    $this->logger->warning('Unable to decrypt Razorpay configuration secret.', [
+                        'field' => $field,
+                    ]);
+                }
+                return '';
+            }
+
+            return $decryptedValue;
+        }
+
+        return $value;
     }
 
     /**
@@ -193,7 +240,20 @@ class Config
 
         $path = 'payment/' . $code . '/' . $field;
 
+        if (in_array($field, [self::KEY_PRIVATE_KEY, self::WEBHOOK_SECRET], true)
+            && is_string($value)
+            && $value !== ''
+            && $this->isEncryptedValue($value) === false)
+        {
+            $value = $this->encryptor->encrypt($value);
+        }
+
         return $this->configWriter->save($path, $value);
+    }
+
+    private function isEncryptedValue(string $value): bool
+    {
+        return preg_match('/^\\d+:\\d+:[^:]+(?::[^:]+)?$/', $value) === 1;
     }
 
     /**
