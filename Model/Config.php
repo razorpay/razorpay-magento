@@ -5,6 +5,7 @@ namespace Razorpay\Magento\Model;
 use \Magento\Framework\App\Config\ScopeConfigInterface;
 use \Magento\Framework\App\Config\Storage\WriterInterface;
 use \Magento\Framework\Encryption\EncryptorInterface;
+use \Psr\Log\LoggerInterface;
 
 class Config
 {
@@ -48,6 +49,11 @@ class Config
     protected $encryptor;
 
     /**
+     * @var LoggerInterface
+     */
+    protected $logger;
+
+    /**
      * @var int
      */
     protected $storeId = null;
@@ -58,11 +64,13 @@ class Config
     public function __construct(
         ScopeConfigInterface $scopeConfig,
         WriterInterface $configWriter,
-        EncryptorInterface $encryptor
+        EncryptorInterface $encryptor,
+        LoggerInterface $logger
     ) {
         $this->scopeConfig = $scopeConfig;
         $this->configWriter = $configWriter;
         $this->encryptor = $encryptor;
+        $this->logger = $logger;
     }
 
     /**
@@ -190,14 +198,25 @@ class Config
             && $value !== ''
             && $this->isEncryptedValue($value)
         ) {
+            $decryptionFailed = false;
             try {
-                $decryptedValue = $this->encryptor->decrypt($value);
+                $decryptedValue = (string) $this->encryptor->decrypt($value);
             } catch (\Throwable $e) {
-                throw new \RuntimeException('Unable to decrypt Razorpay configuration secret.', 0, $e);
+                $decryptedValue = '';
+                $decryptionFailed = true;
+                $this->logger->warning('Unable to decrypt Razorpay configuration secret.', [
+                    'field' => $field,
+                    'exception' => get_class($e),
+                ]);
             }
 
             if ($decryptedValue === '') {
-                throw new \RuntimeException('Unable to decrypt Razorpay configuration secret.');
+                if ($decryptionFailed === false) {
+                    $this->logger->warning('Unable to decrypt Razorpay configuration secret.', [
+                        'field' => $field,
+                    ]);
+                }
+                return '';
             }
 
             return $decryptedValue;

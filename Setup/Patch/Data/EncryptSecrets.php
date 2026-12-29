@@ -15,9 +15,15 @@ class EncryptSecrets implements DataPatchInterface
         'payment/razorpay/webhook_secret',
     ];
 
-    private ModuleDataSetupInterface $moduleDataSetup;
+    /**
+     * @var ModuleDataSetupInterface
+     */
+    private $moduleDataSetup;
 
-    private EncryptorInterface $encryptor;
+    /**
+     * @var EncryptorInterface
+     */
+    private $encryptor;
 
     public function __construct(
         ModuleDataSetupInterface $moduleDataSetup,
