@@ -7,7 +7,12 @@ on:
     - cron: '30 20 * * *'   # 2:00 AM IST (8:30 PM UTC)
   workflow_dispatch: {}
 
+permissions: {}
+
 jobs:
   stale:
-    uses: razorpay/actions/.github/workflows/pr-manager.yaml@master
-    secrets: inherit
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    uses: razorpay/actions/.github/workflows/pr-manager.yaml@cd7572d0d9815eb7675cbfc7f76daa038784c58f # master @ 2026-12-30
