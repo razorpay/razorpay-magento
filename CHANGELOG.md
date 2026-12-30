@@ -2,6 +2,16 @@
 # Change Log
 
 
+## [4.3.1] - 2026-12-30
+
+### Security
+- Improved access control for plugin telemetry.
+- Encrypted Razorpay API and webhook secrets, including existing configuration values.
+- Hardened the PR automation workflow.
+
+### Upgrade notes
+- Run `bin/magento setup:upgrade` and `bin/magento setup:di:compile` after upgrading.
+
 ## [4.3.0] - 2026-11-26
 
 ### Security
